@@ -4,13 +4,12 @@ name: MASTER CLINT Android Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -22,8 +21,34 @@ jobs:
       - name: Extract project
         run: |
           unzip -o MASTER_CLINT_Project_Download.zip -d project
-          test -f project/settings.gradle.kts
-          test -f project/app/build.gradle.kts
+
+      - name: Fix Kotlin plugin resolution
+        run: |
+          cat > project/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              resolutionStrategy {
+                  eachPlugin {
+                      if (requested.id.id == "org.jetbrains.kotlin.android") {
+                          useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+                      }
+                  }
+              }
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "MASTER-CLINT"
+          include(":app")
+          EOF
 
       - uses: gradle/actions/setup-gradle@v4
 
