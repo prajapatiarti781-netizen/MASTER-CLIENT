@@ -9,23 +9,28 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
-      - run: unzip MASTER-CLIENT-full.zip && cd MASTER-CLIENT/android && gradle assembleDebug
+      - run: |
+          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z"; done
+          F=$(find . -path '*android/app/build.gradle' | head -1)
+          if [ -z "$F" ]; then echo "ZIP nahi mili"; ls -R; exit 1; fi
+          cd "${F%/app/build.gradle}" && gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: MasterClient-APK
-          path: MASTER-CLIENT/android/app/build/outputs/apk/debug/*.apk
+          path: '**/android/app/build/outputs/apk/debug/*.apk'
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: Expand-Archive MASTER-CLIENT-full.zip -DestinationPath .
-      - run: |
-          cd MASTER-CLIENT/windows
-          npm install
-          npx electron-builder --win --publish never
+      - shell: bash
+        run: |
+          for z in *.zip; do [ -f "$z" ] && 7z x -y "$z" > /dev/null; done
+          F=$(find . -path '*windows/package.json' -not -path '*/node_modules/*' | head -1)
+          if [ -z "$F" ]; then echo "ZIP nahi mili"; ls -R; exit 1; fi
+          cd "${F%/package.json}" && npm install && npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: MasterClient-Setup
-          path: MASTER-CLIENT/windows/dist/MasterClient-Setup.exe
+          path: '**/windows/dist/MasterClient-Setup.exe'
