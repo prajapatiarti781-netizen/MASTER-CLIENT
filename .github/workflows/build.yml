@@ -22,9 +22,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.6' }
+        with: { gradle-version: '8.7' }
       - name: Menu mod 1.20.4
         run: |
+          sed -i "s/'fabric-loom' version '1.5.8'/'fabric-loom' version '1.6.12'/" kit/mod/build.gradle
+          grep -q "version '1.6.12'" kit/mod/build.gradle
           gradle -p kit/mod build
           cp kit/mod/build/libs/masterclient-menu-1.0.jar kit/menu-mod.jar
 
