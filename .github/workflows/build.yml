@@ -1,45 +1,58 @@
-name: Build APK and Setup
-on: [push, workflow_dispatch]
+name: Build Master Client APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   apk:
     runs-on: ubuntu-22.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: mine
-      - uses: actions/checkout@v4
+
+      - name: Unpack kit
+        run: |
+          zip=$(ls MasterClient-kit-*.zip | sort -V | tail -1)
+          echo "Using $zip"
+          mkdir kit && unzip -q "$zip" -d kit
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.6' }
+      - name: Menu mod 1.20.4
+        run: |
+          gradle -p kit/mod build
+          cp kit/mod/build/libs/masterclient-menu-1.0.jar kit/menu-mod.jar
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.5.1' }
+      - name: Menu mod 26.2
+        run: |
+          gradle -p kit/mod26 build
+          cp kit/mod26/build/libs/masterclient-menu-1.0.jar kit/menu-mod-26.jar
+
+      - name: Fabric API jars
+        run: |
+          base=https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api
+          curl -fL -o kit/fabric-api.jar "$base/0.97.0+1.20.4/fabric-api-0.97.0+1.20.4.jar"
+          curl -fL -o kit/fabric-api-26.jar "$base/0.161.0+26.2/fabric-api-0.161.0+26.2.jar"
+
+      - name: Get MojoLauncher
+        uses: actions/checkout@v4
         with:
           repository: MojoLauncher/MojoLauncher
           ref: 803b104c75103e6c837ca63061f202977743d103
-          submodules: recursive
-          fetch-depth: 0
           path: mojo
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 25
-      - run: echo "J25=$JAVA_HOME" >> "$GITHUB_ENV"
-      - run: |
-          mkdir work && cp mine/*.zip mine/*.py mine/*.png mine/*.webp mine/*.json mine/*.js work/ 2>/dev/null || true
-          cp -r mine/app mine/build work/ 2>/dev/null || true
-          for i in 1 2 3; do find work -name '*.zip' | while read z; do unzip -oq "$z" -d "${z%.zip}_x" && rm "$z"; done; done
-          find work -type f | head -50
-          F=$(find work -name apply.py | head -1)
-          if [ -z "$F" ]; then echo "::error::apply.py nahi mili. MasterClient-kit.zip upload karo."; exit 1; fi
-          mv "$(dirname "$F")" kit
-          curl -fsSLo g.zip https://services.gradle.org/distributions/gradle-8.6-bin.zip && unzip -q g.zip -d /tmp \
-            && JAVA_HOME=$JAVA_HOME_17_X64 /tmp/gradle-8.6/bin/gradle -p kit/mod build \
-            && curl -fsSLo kit/fabric-api.jar "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.97.0%2B1.20.4/fabric-api-0.97.0%2B1.20.4.jar" \
-            && cp kit/mod/build/libs/masterclient-menu-1.0.jar kit/menu-mod.jar \
-            || echo "::warning::Mods menu was not built, APK continues without it"
-          curl -fsSLo g9.zip https://services.gradle.org/distributions/gradle-9.6.1-bin.zip && unzip -q g9.zip -d /tmp \
-            && JAVA_HOME=$J25 /tmp/gradle-9.6.1/bin/gradle -p kit/mod26 build \
-            && curl -fsSLo kit/fabric-api-26.jar "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.161.0%2B26.2/fabric-api-0.161.0%2B26.2.jar" \
-            && cp kit/mod26/build/libs/masterclient-menu-1.0.jar kit/menu-mod-26.jar \
-            || echo "::warning::26.2 mods menu was not built, APK continues without it"
-          pip install pillow
-          python3 kit/apply.py mojo
-      - uses: dawidd6/action-download-artifact@v6
+          submodules: recursive
+
+      - name: Get LTW renderer
+        uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
         with:
           repo: MojoLauncher/LTW
@@ -47,42 +60,34 @@ jobs:
           workflow_conclusion: success
           name: output-aar
           path: mojo/app_mojo/libs
+
+      - name: Get Mesa renderer
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/mesa-unified2
+          workflow: android.yml
+          workflow_conclusion: success
+          branch: mojo/26.3
+          name: mesa-aar
+          path: mojo/app_mojo/libs
+
+      - name: Apply Master Client
+        run: |
+          python3 -m pip install pillow
+          python3 kit/apply.py mojo
+
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+        with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.14.5'
-      - run: gradle :app_mojo:assembleFullDebug
-        working-directory: mojo
+        with: { gradle-version: '8.14.5' }
+      - name: Build APK
+        run: |
+          cd mojo
+          gradle :app_mojo:assembleFullDebug
+          cp app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk ../MasterClient.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: MasterClient-apk
-          path: mojo/app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk
-  pc-setup:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: mine
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - shell: bash
-        run: |
-          mkdir work && cp mine/*.zip mine/*.py mine/*.png mine/*.webp mine/*.json mine/*.js work/ 2>/dev/null || true
-          cp -r mine/app mine/build work/ 2>/dev/null || true
-          for i in 1 2 3; do find work -name '*.zip' | while read z; do 7z x -y "$z" -o"${z%.zip}_x" >/dev/null && rm "$z"; done; done
-          find work -type f | head -50
-          F=$(grep -rl '"master-client"' work --include=package.json | head -1)
-          if [ -z "$F" ]; then echo "::error::PC files nahi mili. MasterClient-pc.zip upload karo."; exit 1; fi
-          mv "$(dirname "$F")" pc
-      - run: npm install
-        working-directory: pc
-      - run: npm run dist
-        working-directory: pc
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MasterClient-Setup
-          path: pc/dist/MasterClient-Setup.exe
+          path: MasterClient.apk
