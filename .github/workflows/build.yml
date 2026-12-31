@@ -1,0 +1,58 @@
+name: Build APK and Setup
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - uses: actions/checkout@v4
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: 803b104c75103e6c837ca63061f202977743d103
+          submodules: recursive
+          fetch-depth: 0
+          path: mojo
+      - run: |
+          mkdir kit
+          if [ -f mine/MasterClient-kit.zip ]; then unzip -o mine/MasterClient-kit.zip -d kit; else cp mine/apply.py mine/icon.png mine/mc_dragon.webp kit/; fi
+          pip install pillow
+          python3 kit/apply.py mojo
+      - uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/LTW
+          workflow: android.yml
+          workflow_conclusion: success
+          name: output-aar
+          path: mojo/app_mojo/libs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.5'
+      - run: gradle :app_mojo:assembleFullDebug
+        working-directory: mojo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasterClient-apk
+          path: mojo/app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk
+  pc-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: 7z x MasterClient-pc.zip -opc
+      - run: npm install
+        working-directory: pc
+      - run: npm run dist
+        working-directory: pc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasterClient-Setup
+          path: pc/dist/MasterClient-Setup.exe
