@@ -1,36 +1,38 @@
-name: build-all
-on: [push, workflow_dispatch]
+name: Build Master Client
+on: workflow_dispatch
 jobs:
-  apk:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: mine
+      - uses: actions/checkout@v4
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: 803b104c75103e6c837ca63061f202977743d103
+          submodules: recursive
+          fetch-depth: 0
+          path: mojo
+      - run: unzip -o mine/MasterClient-kit.zip -d kit && pip install pillow && python3 kit/apply.py mojo
+      - uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/LTW
+          workflow: android.yml
+          workflow_conclusion: success
+          name: output-aar
+          path: mojo/app_mojo/libs
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.11.1" }
-      - run: |
-          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z"; done
-          F=$(find . -path '*android/app/build.gradle' | head -1)
-          if [ -z "$F" ]; then echo "ZIP nahi mili"; ls -R; exit 1; fi
-          cd "${F%/app/build.gradle}" && gradle assembleDebug
+        with:
+          gradle-version: '8.14.5'
+      - run: gradle :app_mojo:assembleFullDebug
+        working-directory: mojo
       - uses: actions/upload-artifact@v4
         with:
-          name: MasterClient-APK
-          path: '**/android/app/build/outputs/apk/debug/*.apk'
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - shell: bash
-        run: |
-          for z in *.zip; do [ -f "$z" ] && 7z x -y "$z" > /dev/null; done
-          F=$(find . -path '*windows/package.json' -not -path '*/node_modules/*' | head -1)
-          if [ -z "$F" ]; then echo "ZIP nahi mili"; ls -R; exit 1; fi
-          cd "${F%/package.json}" && npm install && npx electron-builder --win --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MasterClient-Setup
-          path: '**/windows/dist/MasterClient-Setup.exe'
+          name: MasterClient-apk
+          path: mojo/app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk
