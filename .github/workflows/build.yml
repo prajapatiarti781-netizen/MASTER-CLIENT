@@ -1,5 +1,5 @@
 name: Build APK and Setup
-on: workflow_dispatch
+on: [push, workflow_dispatch]
 jobs:
   apk:
     runs-on: ubuntu-22.04
@@ -15,8 +15,13 @@ jobs:
           fetch-depth: 0
           path: mojo
       - run: |
-          mkdir kit
-          if [ -f mine/MasterClient-kit.zip ]; then unzip -o mine/MasterClient-kit.zip -d kit; else cp mine/apply.py mine/icon.png mine/mc_dragon.webp kit/; fi
+          mkdir work && cp mine/*.zip mine/*.py mine/*.png mine/*.webp mine/*.json mine/*.js work/ 2>/dev/null || true
+          cp -r mine/app mine/build work/ 2>/dev/null || true
+          for i in 1 2 3; do find work -name '*.zip' | while read z; do unzip -oq "$z" -d "${z%.zip}_x" && rm "$z"; done; done
+          find work -type f | head -50
+          F=$(find work -name apply.py | head -1)
+          if [ -z "$F" ]; then echo "::error::apply.py nahi mili. MasterClient-kit.zip upload karo."; exit 1; fi
+          mv "$(dirname "$F")" kit
           pip install pillow
           python3 kit/apply.py mojo
       - uses: dawidd6/action-download-artifact@v6
@@ -44,10 +49,20 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: mine
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: 7z x MasterClient-pc.zip -opc
+      - shell: bash
+        run: |
+          mkdir work && cp mine/*.zip mine/*.py mine/*.png mine/*.webp mine/*.json mine/*.js work/ 2>/dev/null || true
+          cp -r mine/app mine/build work/ 2>/dev/null || true
+          for i in 1 2 3; do find work -name '*.zip' | while read z; do 7z x -y "$z" -o"${z%.zip}_x" >/dev/null && rm "$z"; done; done
+          find work -type f | head -50
+          F=$(grep -rl '"master-client"' work --include=package.json | head -1)
+          if [ -z "$F" ]; then echo "::error::PC files nahi mili. MasterClient-pc.zip upload karo."; exit 1; fi
+          mv "$(dirname "$F")" pc
       - run: npm install
         working-directory: pc
       - run: npm run dist
