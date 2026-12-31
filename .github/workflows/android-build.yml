@@ -14,7 +14,11 @@ jobs:
           submodules: recursive
           fetch-depth: 0
           path: mojo
-      - run: unzip -o mine/MasterClient-kit.zip -d kit && pip install pillow && python3 kit/apply.py mojo
+      - run: |
+          mkdir kit
+          if [ -f mine/MasterClient-kit.zip ]; then unzip -o mine/MasterClient-kit.zip -d kit; else cp mine/apply.py mine/icon.png mine/mc_dragon.webp kit/; fi
+          pip install pillow
+          python3 kit/apply.py mojo
       - uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
         with:
