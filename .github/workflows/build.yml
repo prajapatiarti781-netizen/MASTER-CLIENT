@@ -79,6 +79,10 @@ jobs:
           python3 -m pip install pillow
           python3 kit/apply.py mojo
 
+      - name: Replace old app name
+        run: |
+          find mojo/app_mojo/src/main/res -path '*values*' -name '*.xml' -print0 | xargs -0 sed -i -E 's/MJ ?Launcher/Master Client/g; s/\bMJ /Master Client /g'
+
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
