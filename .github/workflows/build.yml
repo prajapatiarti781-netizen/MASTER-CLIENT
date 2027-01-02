@@ -1,99 +1,45 @@
-name: Build Master Client APK
-on:
-  push:
-  workflow_dispatch:
-permissions:
-  contents: read
-  actions: read
-
+name: Build Master Mod (all versions)
+on: [workflow_dispatch]
 jobs:
-  apk:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
+  mod:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.20.1', '1.20.2', '1.20.4', '26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4', '26.4.1']
     steps:
       - uses: actions/checkout@v4
-
-      - name: Unpack kit
-        run: |
-          zip=$(ls MasterClient-kit-*.zip | sort -V | tail -1)
-          echo "Using $zip"
-          mkdir kit && unzip -q "$zip" -d kit
-
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
-      - name: Menu mod 1.20.4
-        run: |
-          sed -i "s/'fabric-loom' version '1.5.8'/'fabric-loom' version '1.6.12'/" kit/mod/build.gradle
-          grep -q "version '1.6.12'" kit/mod/build.gradle
-          gradle -p kit/mod build
-          cp kit/mod/build/libs/masterclient-menu-1.0.jar kit/menu-mod.jar
-
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '25' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '9.5.1' }
-      - name: Menu mod 26.2
-        run: |
-          gradle -p kit/mod26 build
-          cp kit/mod26/build/libs/masterclient-menu-1.0.jar kit/menu-mod-26.jar
-
-      - name: Fabric API jars
-        run: |
-          base=https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api
-          curl -fL -o kit/fabric-api.jar "$base/0.97.0+1.20.4/fabric-api-0.97.0+1.20.4.jar"
-          curl -fL -o kit/fabric-api-26.jar "$base/0.161.0+26.2/fabric-api-0.161.0+26.2.jar"
-
-      - name: Get MojoLauncher
-        uses: actions/checkout@v4
         with:
-          repository: MojoLauncher/MojoLauncher
-          ref: 803b104c75103e6c837ca63061f202977743d103
-          path: mojo
-          submodules: recursive
-
-      - name: Get LTW renderer
-        uses: dawidd6/action-download-artifact@v6
-        continue-on-error: true
-        with:
-          repo: MojoLauncher/LTW
-          workflow: android.yml
-          workflow_conclusion: success
-          name: output-aar
-          path: mojo/app_mojo/libs
-
-      - name: Get Mesa renderer
-        uses: dawidd6/action-download-artifact@v6
-        continue-on-error: true
-        with:
-          repo: MojoLauncher/mesa-unified2
-          workflow: android.yml
-          workflow_conclusion: success
-          branch: mojo/26.3
-          name: mesa-aar
-          path: mojo/app_mojo/libs
-
-      - name: Apply Master Client
-        run: |
-          python3 -m pip install pillow
-          python3 kit/apply.py mojo
-
-      - name: Replace old app name
-        run: |
-          find mojo/app_mojo/src/main/res -path '*values*' -name '*.xml' -print0 | xargs -0 sed -i -E 's/MJ ?Launcher/Master Client/g; s/\bMJ /Master Client /g'
-
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+          distribution: temurin
+          java-version: ${{ startsWith(matrix.mc, '26') && '25' || '17' }}
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14.5' }
-      - name: Build APK
+        with:
+          gradle-version: ${{ startsWith(matrix.mc, '26') && '9.5.0' || '8.6' }}
+      - env:
+          MC: ${{ matrix.mc }}
         run: |
-          cd mojo
-          gradle :app_mojo:assembleFullDebug
-          cp app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk ../MasterClient.apk
-
+          unzip -o MasterClient-kit-v27.zip 'mod/*' 'mod26/*' -d work
+          M=https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api
+          API=$(curl -fsL $M/maven-metadata.xml | grep -oP '(?<=<version>)[^<]+' | grep -E "\+${MC//./\\.}$" | sort -V | tail -1)
+          test -n "$API"
+          case $MC in
+            26*)
+              cd work/mod26
+              sed -i "s/minecraft:26\.2/minecraft:$MC/; s/fabric-loader:0\.19\.5/fabric-loader:0.20.1/; s/0\.161\.0+26\.2/$API/" build.gradle
+              sed -i "s/~26\.2/$MC/" src/main/resources/fabric.mod.json ;;
+            *)
+              cd work/mod
+              YARN=$(curl -fsL https://meta.fabricmc.net/v2/versions/yarn/$MC | jq -r '.[0].version')
+              sed -i "s/1\.20\.4+build\.3/$YARN/; s/0\.97\.0+1\.20\.4/$API/; s/minecraft:1\.20\.4/minecraft:$MC/" build.gradle
+              sed -i "s/\"minecraft\":\"1\.20\.4\"/\"minecraft\":\"$MC\"/" src/main/resources/fabric.mod.json ;;
+          esac
+          gradle build
+          mkdir out
+          cp build/libs/masterclient-menu-1.0.jar out/menu-mod-$MC.jar
+          curl -fL -o out/fabric-api-$MC.jar "$M/$API/fabric-api-$API.jar"
+          mkdir -p $GITHUB_WORKSPACE/out && cp out/*.jar $GITHUB_WORKSPACE/out/
       - uses: actions/upload-artifact@v4
         with:
-          name: MasterClient-apk
-          path: MasterClient.apk
+          name: MasterMod-${{ matrix.mc }}
+          path: out/*.jar
